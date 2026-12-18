@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoluGuard — Capacity &amp; Inode Telemetry</title>
+  <style>
+    :root {
+      --bg: #030407;
+      --surface: #080b12;
+      --surface-alt: #0c101b;
+      --border: #161c2c;
+      --border-strong: #232c42;
+      --text: #f3f5fa;
+      --text-secondary: #8f9bb3;
+      --muted: #626f88;
+      --cobalt: #1559c9;
+      --cobalt-hover: #1b68e4;
+      --cobalt-glow: rgba(21, 89, 201, 0.35);
+      --lime: #d4ff24;
+      --lime-hover: #e1ff61;
+      --lime-soft: rgba(212, 255, 36, 0.12);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+      min-height: 100vh;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.9rem 2rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      flex-wrap: wrap;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .brand-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: var(--lime);
+      color: var(--bg);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      margin-right: 0.25rem;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.2rem 0.62rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .pill-lime-outline {
+      border-color: rgba(212, 255, 36, 0.55);
+      color: var(--lime);
+      background: rgba(212, 255, 36, 0.05);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 7px;
+      padding: 0.5rem 0.95rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.6; cursor: wait; }
+
+    .btn-cobalt {
+      background: var(--cobalt);
+      color: #ffffff;
+    }
+    .btn-cobalt:hover { background: var(--cobalt-hover); }
+
+    .btn-lime {
+      background: var(--lime);
+      color: var(--bg);
+    }
+    .btn-lime:hover { background: var(--lime-hover); }
+
+    .btn-subtle {
+      background: var(--surface-alt);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-strong);
+    }
+    .btn-subtle:hover { color: var(--text); border-color: var(--cobalt); }
+
+    /* Layout */
+    main {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 1.5rem 2rem 3rem;
+      display: grid;
+      gap: 1.5rem;
+    }
+
+    .eyebrow {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin: 0 0 0.75rem 0;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.15rem 1.25rem;
+    }
+
+    /* Fleet Overview KPIs */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+    }
+
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+
+    .kpi-label {
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      margin-bottom: 0.45rem;
+    }
+
+    .kpi-value {
+      font-size: 1.95rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      color: #ffffff;
+      margin-bottom: 0.5rem;
+    }
+
+    .kpi-value.lime { color: var(--lime); }
+
+    .kpi-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    /* Host Health */
+    .host-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 1rem;
+    }
+
+    .host-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.05rem 1.2rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 1.15rem;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .host-card:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-alt);
+    }
+
+    .host-card.is-selected {
+      border-color: rgba(21, 89, 201, 0.75);
+    }
+
+    .host-gauge {
+      position: relative;
+      width: 78px;
+      height: 78px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+    }
+
+    .host-gauge-val {
+      position: absolute;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: -0.02em;
+    }
+
+    .host-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .host-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.35rem;
+    }
+
+    .host-used-sub {
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      margin-bottom: 0.65rem;
+    }
+
+    .host-name {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #ffffff;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .eta-pill {
+      padding: 0.18rem 0.62rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: var(--lime);
+      color: var(--bg);
+      white-space: nowrap;
+    }
+
+    .eta-pill.urgent {
+      background: rgba(212, 255, 36, 0.16);
+      color: var(--lime);
+      border: 1px solid var(--lime);
+    }
+
+    .metric-row { margin-bottom: 0.85rem; }
+
+    .metric-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      margin-bottom: 0.35rem;
+      gap: 0.5rem;
+    }
+
+    .metric-val {
+      color: #e5eaf4;
+      font-weight: 600;
+    }
+
+    .bar-track {
+      height: 5px;
+      background: #141926;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill-cobalt {
+      height: 100%;
+      min-width: 4px;
+      background: var(--cobalt);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .bar-fill-lime {
+      height: 100%;
+      min-width: 4px;
+      background: var(--lime);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .host-footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--muted);
+      padding-top: 0.7rem;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Chart & Alert Timeline Row */
+    .split-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+      gap: 1.15rem;
+      align-items: stretch;
+    }
+
+    @media (max-width: 980px) {
+      .split-grid { grid-template-columns: 1fr; }
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.9rem;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin: 0;
+    }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+    }
+
+    .legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
+    .legend-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+    select,
+    input {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 0.38rem 0.65rem;
+      font-size: 0.78rem;
+      outline: none;
+    }
+
+    select:focus,
+    input:focus { border-color: var(--cobalt); }
+
+    .chart-wrap {
+      position: relative;
+      width: 100%;
+    }
+
+    .chart-caption {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 0.6rem;
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(8, 11, 18, 0.96);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 0.48rem 0.68rem;
+      font-size: 0.74rem;
+      min-width: 150px;
+      box-shadow: 0 12px 24px rgba(0, 0, 0, 0.6);
+      display: none;
+      z-index: 5;
+    }
+
+    /* Alert Timeline */
+    .timeline-box {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .all-clear-frame {
+      flex: 1;
+      min-height: 240px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 1.5rem;
+      gap: 0.45rem;
+    }
+
+    .all-clear-icon {
+      width: 30px;
+      height: 30px;
+      color: var(--lime);
+      margin-bottom: 0.2rem;
+    }
+
+    .all-clear-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .all-clear-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .timeline-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0.65rem;
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    .timeline-item {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.7rem 0.85rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+
+    .tl-host { font-weight: 700; font-size: 0.82rem; color: #ffffff; }
+    .tl-msg { font-size: 0.78rem; color: var(--lime); margin-top: 0.12rem; }
+    .tl-meta { font-size: 0.72rem; color: var(--muted); margin-top: 0.15rem; }
+
+    /* Rules Table & Drawer */
+    .rule-form {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 0.65rem;
+      padding: 0.9rem;
+      margin-bottom: 0.9rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      background: var(--surface-alt);
+    }
+
+    .rule-form label {
+      display: grid;
+      gap: 0.25rem;
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+
+    th {
+      text-align: left;
+      padding: 0.6rem 0.75rem;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 0.7rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    tbody tr:last-child td { border-bottom: none; }
+
+    .type-pill {
+      display: inline-block;
+      padding: 0.15rem 0.52rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      background: rgba(21, 89, 201, 0.18);
+      color: #7eb0ff;
+      border: 1px solid rgba(21, 89, 201, 0.45);
+    }
+
+    .empty-msg {
+      color: var(--muted);
+      font-size: 0.82rem;
+      padding: 0.85rem 0.75rem;
+    }
+
+    .toast {
+      position: fixed;
+      right: 1.5rem;
+      bottom: 1.5rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--cobalt);
+      color: #ffffff;
+      padding: 0.58rem 0.9rem;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      box-shadow: 0 12px 24px rgba(0, 0, 0, 0.6);
+      display: none;
+      z-index: 30;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-badge" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+          <line x1="4" y1="8" x2="18" y2="8" />
+          <line x1="4" y1="15" x2="13" y2="15" />
+        </svg>
+      </div>
+      <span class="brand-name">VoluGuard</span>
+      <span class="pill">Exact Decimal Engine</span>
+      <span id="hostCountPill" class="pill pill-lime-outline">0 Hosts</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="collectBtn" class="btn btn-cobalt" type="button">Collect Host Now</button>
+      <button id="refreshBtn" class="btn btn-lime" type="button">Refresh Telemetry</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Fleet Overview -->
+    <section>
+      <h2 class="eyebrow">Fleet Overview</h2>
+      <div class="kpi-grid">
+        <div class="card">
+          <div class="kpi-label">Disk utilization</div>
+          <div id="kpiDiskVal" class="kpi-value lime">0.00%</div>
+          <div id="kpiDiskSub" class="kpi-sub mono">0 / 0 GB</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Inode usage</div>
+          <div id="kpiInodeVal" class="kpi-value">0.00%</div>
+          <div id="kpiInodeSub" class="kpi-sub">Well within limits</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Hosts monitored</div>
+          <div id="kpiHostsVal" class="kpi-value">0</div>
+          <div id="kpiHostsSub" class="kpi-sub">No samples collected yet</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Time to full (ETA)</div>
+          <div id="kpiEtaVal" class="kpi-value lime">Stable</div>
+          <div id="kpiEtaSub" class="kpi-sub">No growth trend detected</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Host Health -->
+    <section>
+      <h2 class="eyebrow">Host Health</h2>
+      <div id="hostCards" class="host-grid">
+        <div class="card empty-msg">Loading host snapshots...</div>
+      </div>
+    </section>
+
+    <!-- Trend & Alert Timeline -->
+    <section class="split-grid">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Disk vs. Inode Trend</h2>
+          <div style="display:flex; align-items:center; gap:0.85rem; flex-wrap:wrap;">
+            <div class="legend">
+              <span class="legend-item"><span class="legend-dot" style="background:var(--cobalt)"></span>Disk %</span>
+              <span class="legend-item"><span class="legend-dot" style="background:var(--lime)"></span>Inode %</span>
+            </div>
+            <select id="chartHostSelect" aria-label="Select host for trend chart"></select>
+          </div>
+        </div>
+        <div id="trendChart" class="chart-wrap"></div>
+      </div>
+
+      <div class="card timeline-box">
+        <div class="card-header">
+          <h2 class="card-title">Alert Timeline</h2>
+          <select id="alertHostFilter" aria-label="Filter alerts by host">
+            <option value="">All hosts</option>
+          </select>
+        </div>
+        <div id="alertTimelineWrap" style="flex:1; display:flex; flex-direction:column;"></div>
+      </div>
+    </section>
+
+    <!-- Configured Alert Rules -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Configured Alert Rules</h2>
+        <button id="toggleAddRuleBtn" class="btn btn-cobalt" type="button">Add rule</button>
+      </div>
+
+      <form id="addRuleForm" class="rule-form" style="display:none;">
+        <label>
+          Rule ID
+          <input id="ruleIdInput" type="text" placeholder="e.g. 5" required />
+        </label>
+        <label>
+          Host Pattern
+          <input id="ruleHostInput" type="text" placeholder="e.g. * or db-*" required />
+        </label>
+        <label>
+          Rule Type
+          <select id="ruleTypeInput">
+            <option value="utilization_pct">utilization_pct</option>
+            <option value="daily_growth_gb">daily_growth_gb</option>
+            <option value="days_to_full">days_to_full</option>
+            <option value="inode_divergence">inode_divergence</option>
+          </select>
+        </label>
+        <label id="paramPrimaryLabel">
+          <span id="paramPrimaryName">threshold_pct</span>
+          <input id="paramPrimaryInput" type="number" step="any" value="85" required />
+        </label>
+        <label id="paramSecondaryLabel">
+          <span id="paramSecondaryName">hysteresis_pct</span>
+          <input id="paramSecondaryInput" type="number" step="any" value="3" />
+        </label>
+        <div style="display:flex; align-items:flex-end; gap:0.5rem;">
+          <button class="btn btn-lime" type="submit">Save rule</button>
+          <button id="cancelAddRuleBtn" class="btn btn-subtle" type="button">Cancel</button>
+        </div>
+      </form>
+
+      <div id="rulesTableWrap" class="table-wrap"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    let hostsData = [];
+    let selectedChartHost = "";
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.display = "none"; }, 3200);
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = String(text ?? "");
+      return div.innerHTML;
+    }
+
+    function fmtTwo(val) {
+      const num = Number(val);
+      return Number.isFinite(num) ? num.toFixed(2) : "0.00";
+    }
+
+    function renderFleetOverview(hosts) {
+      const count = hosts.length;
+      document.getElementById("hostCountPill").textContent = `${count} Host${count === 1 ? "" : "s"}`;
+      document.getElementById("kpiHostsVal").textContent = String(count);
+
+      if (!count) {
+        document.getElementById("kpiDiskVal").textContent = "0.00%";
+        document.getElementById("kpiDiskSub").textContent = "0 / 0 GB";
+        document.getElementById("kpiInodeVal").textContent = "0.00%";
+        document.getElementById("kpiInodeSub").textContent = "No snapshots ingested yet";
+        document.getElementById("kpiHostsSub").textContent = "No samples collected yet";
+        document.getElementById("kpiEtaVal").textContent = "Stable";
+        document.getElementById("kpiEtaSub").textContent = "No growth trend detected";
+        return;
+      }
+
+      let usedSum = 0;
+      let totalSum = 0;
+      let inodeSum = 0;
+      let latestDate = "";
+
+      hosts.forEach(h => {
+        usedSum += Number(h.used_gb || 0);
+        totalSum += Number(h.total_gb || 0);
+        inodeSum += Number(h.inode_pct || 0);
+        if (!latestDate || h.latest_date > latestDate) latestDate = h.latest_date;
+      });
+
+      const aggUtil = totalSum > 0 ? (usedSum / totalSum) * 100 : 0;
+      const avgInode = inodeSum / count;
+
+      document.getElementById("kpiDiskVal").textContent = `${aggUtil.toFixed(2)}%`;
+      document.getElementById("kpiDiskSub").textContent = `${usedSum.toFixed(2)} / ${totalSum.toFixed(2)} GB`;
+      document.getElementById("kpiInodeVal").textContent = `${avgInode.toFixed(2)}%`;
+      document.getElementById("kpiInodeSub").textContent = avgInode >= 80 ? "Elevated inode usage" : "Well within limits";
+      document.getElementById("kpiHostsSub").textContent = `Latest sample ${latestDate}`;
+
+      const withEta = hosts
+        .filter(h => h.days_to_full !== null)
+        .sort((a, b) => Number(a.days_to_full) - Number(b.days_to_full));
+
+      if (withEta.length > 0) {
+        const minEta = Number(withEta[0].days_to_full);
+        document.getElementById("kpiEtaVal").textContent = `${minEta.toFixed(1)}d`;
+        document.getElementById("kpiEtaSub").textContent = `Earliest: ${withEta[0].host}`;
+      } else {
+        document.getElementById("kpiEtaVal").textContent = "Stable";
+        document.getElementById("kpiEtaSub").textContent = "No growth trend detected";
+      }
+    }
+
+    function renderHosts(hosts) {
+      const container = document.getElementById("hostCards");
+      const chartSelect = document.getElementById("chartHostSelect");
+      const alertFilter = document.getElementById("alertHostFilter");
+
+      if (!hosts.length) {
+        container.innerHTML =
+          '<div class="card empty-msg">No snapshots ingested yet. Click <strong>Collect Host Now</strong>, POST to <code>/api/v1/snapshots</code>, or run <code>voluguard collect</code>.</div>';
+        chartSelect.innerHTML = "";
+        alertFilter.innerHTML = '<option value="">All hosts</option>';
+        renderChart(null);
+        return;
+      }
+
+      const prevAlertHost = alertFilter.value;
+      chartSelect.innerHTML = hosts
+        .map(h => `<option value="${escapeHtml(h.host)}">${escapeHtml(h.host)}</option>`)
+        .join("");
+      alertFilter.innerHTML = '<option value="">All hosts</option>' +
+        hosts.map(h => `<option value="${escapeHtml(h.host)}">${escapeHtml(h.host)}</option>`).join("");
+
+      if (!selectedChartHost || !hosts.some(h => h.host === selectedChartHost)) {
+        selectedChartHost = hosts[0].host;
+      }
+      chartSelect.value = selectedChartHost;
+      if (prevAlertHost && hosts.some(h => h.host === prevAlertHost)) {
+        alertFilter.value = prevAlertHost;
+      }
+
+      container.innerHTML = hosts.map(h => {
+        const util = Math.min(100, Math.max(0, Number(h.utilization_pct ?? 0)));
+        const inode = Math.min(100, Math.max(0, Number(h.inode_pct ?? 0)));
+        const dtf = h.days_to_full !== null ? `${h.days_to_full}d` : "Stable";
+        const isUrgent = h.days_to_full !== null && Number(h.days_to_full) <= 5;
+        const selectedCls = h.host === selectedChartHost ? "is-selected" : "";
+
+        const r = 31;
+        const circ = 2 * Math.PI * r;
+        const arcPct = util > 0 ? Math.max(util, 1.5) : 0;
+        const dash = (arcPct / 100) * circ;
+        const arcColor = util >= 85 ? "#d4ff24" : "#1559c9";
+        const angleRad = ((arcPct / 100) * 2 * Math.PI) - (Math.PI / 2);
+        const dotX = 39 + r * Math.cos(angleRad);
+        const dotY = 39 + r * Math.sin(angleRad);
+
+        return `
+          <div class="host-card ${selectedCls}" data-host="${escapeHtml(h.host)}">
+            <div class="host-gauge" aria-label="Disk utilization ${escapeHtml(h.utilization_pct ?? "0.00")}%">
+              <svg width="78" height="78" viewBox="0 0 78 78">
+                <circle cx="39" cy="39" r="${r}" fill="none" stroke="#141926" stroke-width="7" />
+                ${util > 0 ? `
+                  <circle cx="39" cy="39" r="${r}" fill="none" stroke="${arcColor}" stroke-width="7"
+                    stroke-linecap="round"
+                    stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}"
+                    transform="rotate(-90 39 39)"
+                    style="filter: drop-shadow(0 0 5px rgba(21, 89, 201, 0.75));" />
+                  <circle cx="${dotX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="3.2" fill="#d4ff24" />
+                ` : ""}
+              </svg>
+              <span class="host-gauge-val mono">${escapeHtml(h.utilization_pct ?? "0.00")}%</span>
+            </div>
+            <div class="host-body">
+              <div class="host-top">
+                <span class="host-name mono">${escapeHtml(h.host)}</span>
+                <span class="eta-pill ${isUrgent ? "urgent" : ""}">ETA: ${escapeHtml(dtf)}</span>
+              </div>
+              <div class="host-used-sub mono">${escapeHtml(h.used_gb)} / ${escapeHtml(h.total_gb)} GB used</div>
+              <div class="metric-row" style="margin-bottom:0.65rem;">
+                <div class="metric-head">
+                  <span>Inode usage</span>
+                  <span class="metric-val mono">${fmtTwo(inode)}%</span>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill-lime" style="width:${inode}%"></div>
+                </div>
+              </div>
+              <div class="host-footer">
+                <span>Latest: <span class="mono">${escapeHtml(h.latest_date)}</span></span>
+                <span>Samples: ${h.history.length}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      container.querySelectorAll(".host-card").forEach(card => {
+        card.addEventListener("click", () => {
+          selectedChartHost = card.getAttribute("data-host") || "";
+          chartSelect.value = selectedChartHost;
+          renderHosts(hostsData);
+        });
+      });
+
+      const activeHost = hosts.find(h => h.host === selectedChartHost) || hosts[0];
+      renderChart(activeHost);
+    }
+
+    function renderChart(hostObj) {
+      const wrap = document.getElementById("trendChart");
+      if (!hostObj || !hostObj.history.length) {
+        wrap.innerHTML = '<div class="empty-msg">No history points available.</div>';
+        return;
+      }
+
+      const pts = hostObj.history;
+      const w = 660, h = 225, padL = 42, padR = 18, padT = 16, padB = 30;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+      const xAt = i => (pts.length === 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW);
+      const yAt = v => padT + plotH - (Math.min(100, Math.max(0, v)) / 100) * plotH;
+
+      const gridLines = [0, 25, 50, 75, 100].map(v => {
+        const y = yAt(v).toFixed(1);
+        return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#161c2c" stroke-width="1"/>
+                <text x="6" y="${Number(y) + 4}" fill="#626f88" font-size="10">${v}%</text>`;
+      }).join("");
+
+      const diskPath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(Number(p.utilization_pct ?? 0)).toFixed(1)}`).join(" ");
+      const inodePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(Number(p.inode_pct)).toFixed(1)}`).join(" ");
+
+      let seriesMarkup = "";
+      if (pts.length === 1) {
+        const cx = xAt(0).toFixed(1);
+        const dy = yAt(Number(pts[0].utilization_pct ?? 0)).toFixed(1);
+        const iy = yAt(Number(pts[0].inode_pct)).toFixed(1);
+        seriesMarkup = `
+          <circle cx="${cx}" cy="${dy}" r="11" fill="rgba(21, 89, 201, 0.28)" />
+          <circle cx="${cx}" cy="${dy}" r="6" fill="#1559c9" />
+          <circle cx="${cx}" cy="${iy}" r="3.4" fill="#d4ff24" />
+        `;
+      } else {
+        const circles = pts.map((p, i) => {
+          const cx = xAt(i).toFixed(1);
+          const dy = yAt(Number(p.utilization_pct ?? 0)).toFixed(1);
+          const iy = yAt(Number(p.inode_pct)).toFixed(1);
+          return `<circle cx="${cx}" cy="${dy}" r="3.2" fill="#1559c9" data-idx="${i}" class="pt-dot"/>
+                  <circle cx="${cx}" cy="${iy}" r="3.2" fill="#d4ff24" data-idx="${i}" class="pt-dot"/>`;
+        }).join("");
+        seriesMarkup = `
+          <path d="${diskPath}" fill="none" stroke="#1559c9" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="${inodePath}" fill="none" stroke="#d4ff24" stroke-width="2.2" stroke-dasharray="4 3" stroke-linecap="round"/>
+          ${circles}
+        `;
+      }
+
+      const firstDate = pts[0].date;
+      const lastDate = pts[pts.length - 1].date;
+      const caption = pts.length === 1
+        ? '<div class="chart-caption">Only one sample collected so far. A trend line appears after the next collection.</div>'
+        : "";
+
+      wrap.innerHTML = `
+        <svg id="trendSvg" viewBox="0 0 ${w} ${h}" style="width:100%; height:auto; display:block;">
+          ${gridLines}
+          ${seriesMarkup}
+          <text x="${padL}" y="${h - 8}" fill="#626f88" font-size="10">${escapeHtml(firstDate)}</text>
+          <text x="${w - padR}" y="${h - 8}" fill="#626f88" font-size="10" text-anchor="end">${escapeHtml(lastDate)}</text>
+        </svg>
+        <div id="chartTooltip" class="chart-tooltip"></div>
+        ${caption}
+      `;
+
+      const svg = document.getElementById("trendSvg");
+      const tooltip = document.getElementById("chartTooltip");
+      svg.querySelectorAll(".pt-dot").forEach(dot => {
+        dot.addEventListener("mouseenter", () => {
+          const idx = Number(dot.getAttribute("data-idx"));
+          const p = pts[idx];
+          tooltip.innerHTML = `
+            <div class="mono" style="color:#8f9bb3; margin-bottom:2px;">${escapeHtml(p.date)}</div>
+            <div style="color:#7eb0ff;">Disk: <span class="mono">${escapeHtml(p.utilization_pct ?? "0.00")}%</span></div>
+            <div style="color:#d4ff24;">Inode: <span class="mono">${fmtTwo(p.inode_pct)}%</span></div>
+          `;
+          const leftPct = (xAt(idx) / w) * 100;
+          tooltip.style.left = leftPct > 65 ? `calc(${leftPct}% - 160px)` : `calc(${leftPct}% + 10px)`;
+          tooltip.style.top = "20px";
+          tooltip.style.display = "block";
+        });
+        dot.addEventListener("mouseleave", () => {
+          tooltip.style.display = "none";
+        });
+      });
+    }
+
+    async function loadAlerts() {
+      const host = document.getElementById("alertHostFilter").value;
+      const url = host ? `/api/v1/alerts?host=${encodeURIComponent(host)}` : "/api/v1/alerts";
+      const res = await fetch(url);
+      const alerts = await res.json();
+      const wrap = document.getElementById("alertTimelineWrap");
+
+      if (!alerts.length) {
+        wrap.innerHTML = `
+          <div class="all-clear-frame">
+            <svg class="all-clear-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+            <div class="all-clear-title">All clear</div>
+            <div class="all-clear-sub">No alerts recorded for this filter.</div>
+          </div>
+        `;
+        return;
+      }
+
+      wrap.innerHTML = `
+        <ul class="timeline-list">
+          ${[...alerts].reverse().map(a => `
+            <li class="timeline-item">
+              <div>
+                <div class="tl-host mono">${escapeHtml(a.host)}</div>
+                <div class="tl-msg mono">${escapeHtml(a.message)}</div>
+                <div class="tl-meta">Rule #${escapeHtml(a.rule_id)}</div>
+              </div>
+              <span class="mono" style="font-size:0.74rem; color:var(--text-secondary); white-space:nowrap;">${escapeHtml(a.date)}</span>
+            </li>
+          `).join("")}
+        </ul>
+      `;
+    }
+
+    function formatParams(rule) {
+      const { id, host, type, ...rest } = rule;
+      const entries = Object.entries(rest);
+      if (!entries.length) return "—";
+      return entries.map(([k, v]) => `${k}=${v}`).join(", ");
+    }
+
+    async function loadRules() {
+      const res = await fetch("/api/v1/rules");
+      const rules = await res.json();
+      const wrap = document.getElementById("rulesTableWrap");
+
+      if (!rules.length) {
+        wrap.innerHTML = `
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Host Pattern</th><th>Type</th><th>Parameters</th></tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="4" class="empty-msg">No alert rules configured yet. Click <strong>Add rule</strong> to create one.</td></tr>
+            </tbody>
+          </table>
+        `;
+        return;
+      }
+
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Host Pattern</th><th>Type</th><th>Parameters</th><th style="text-align:right;">Action</th></tr>
+          </thead>
+          <tbody>
+            ${rules.map(r => `
+              <tr>
+                <td class="mono">${escapeHtml(r.id)}</td>
+                <td class="mono">${escapeHtml(r.host)}</td>
+                <td><span class="type-pill">${escapeHtml(r.type)}</span></td>
+                <td class="mono" style="color:var(--text-secondary);">${escapeHtml(formatParams(r))}</td>
+                <td style="text-align:right;">
+                  <button class="btn btn-subtle" type="button" data-del-rule="${escapeHtml(r.id)}" style="padding:0.25rem 0.55rem; font-size:0.72rem;">Remove</button>
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+
+      wrap.querySelectorAll("[data-del-rule]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute("data-del-rule");
+          const delRes = await fetch(`/api/v1/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
+          if (delRes.ok) {
+            showToast(`Removed rule ${id}.`);
+            await refreshAll();
+          }
+        });
+      });
+    }
+
+    async function refreshAll() {
+      const hostsRes = await fetch("/api/v1/hosts");
+      hostsData = await hostsRes.json();
+      renderFleetOverview(hostsData);
+      renderHosts(hostsData);
+      await Promise.all([loadAlerts(), loadRules()]);
+    }
+
+    const ruleForm = document.getElementById("addRuleForm");
+    const ruleTypeInput = document.getElementById("ruleTypeInput");
+
+    function syncRuleFormFields() {
+      const t = ruleTypeInput.value;
+      const p1Name = document.getElementById("paramPrimaryName");
+      const p1Input = document.getElementById("paramPrimaryInput");
+      const p2Wrap = document.getElementById("paramSecondaryLabel");
+      const p2Name = document.getElementById("paramSecondaryName");
+      const p2Input = document.getElementById("paramSecondaryInput");
+
+      if (t === "utilization_pct") {
+        p1Name.textContent = "threshold_pct";
+        p1Input.value = "85";
+        p2Wrap.style.display = "grid";
+        p2Name.textContent = "hysteresis_pct";
+        p2Input.value = "3";
+      } else if (t === "daily_growth_gb") {
+        p1Name.textContent = "min_delta_gb";
+        p1Input.value = "40";
+        p2Wrap.style.display = "grid";
+        p2Name.textContent = "streak_days";
+        p2Input.value = "2";
+      } else if (t === "days_to_full") {
+        p1Name.textContent = "lookback_days";
+        p1Input.value = "4";
+        p2Wrap.style.display = "grid";
+        p2Name.textContent = "max_days_left";
+        p2Input.value = "5";
+      } else {
+        p1Name.textContent = "min_gap_pct";
+        p1Input.value = "25";
+        p2Wrap.style.display = "none";
+        p2Input.value = "";
+      }
+    }
+
+    ruleTypeInput.addEventListener("change", syncRuleFormFields);
+    document.getElementById("toggleAddRuleBtn").addEventListener("click", () => {
+      ruleForm.style.display = ruleForm.style.display === "none" ? "grid" : "none";
+    });
+    document.getElementById("cancelAddRuleBtn").addEventListener("click", () => {
+      ruleForm.style.display = "none";
+    });
+
+    ruleForm.addEventListener("submit", async evt => {
+      evt.preventDefault();
+      const t = ruleTypeInput.value;
+      const payload = {
+        id: document.getElementById("ruleIdInput").value.trim(),
+        host: document.getElementById("ruleHostInput").value.trim(),
+        type: t,
+      };
+      const p1 = Number(document.getElementById("paramPrimaryInput").value);
+      const p2Raw = document.getElementById("paramSecondaryInput").value;
+      const p1Key = document.getElementById("paramPrimaryName").textContent;
+      const p2Key = document.getElementById("paramSecondaryName").textContent;
+      payload[p1Key] = p1;
+      if (document.getElementById("paramSecondaryLabel").style.display !== "none" && p2Raw !== "") {
+        payload[p2Key] = Number(p2Raw);
+      }
+
+      const res = await fetch("/api/v1/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        showToast(`Error: ${err.detail || "Invalid rule"}`);
+        return;
+      }
+      ruleForm.reset();
+      syncRuleFormFields();
+      ruleForm.style.display = "none";
+      showToast(`Saved rule ${payload.id}.`);
+      await refreshAll();
+    });
+
+    document.getElementById("chartHostSelect").addEventListener("change", evt => {
+      selectedChartHost = evt.target.value;
+      renderHosts(hostsData);
+    });
+    document.getElementById("alertHostFilter").addEventListener("change", loadAlerts);
+
+    document.getElementById("refreshBtn").addEventListener("click", async () => {
+      await refreshAll();
+      showToast("Telemetry refreshed.");
+    });
+
+    document.getElementById("collectBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("collectBtn");
+      btn.disabled = true;
+      btn.textContent = "Collecting...";
+      try {
+        const res = await fetch("/api/v1/collect", { method: "POST" });
+        const data = await res.json();
+        await refreshAll();
+        showToast(`Collected snapshot for ${data.snapshot.host}.`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Collect Host Now";
+      }
+    });
+
+    syncRuleFormFields();
+    refreshAll();
+  </script>
+</body>
+</html>

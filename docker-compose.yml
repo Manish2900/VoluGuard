@@ -1,0 +1,14 @@
+services:
+  voluguard:
+    build: .
+    hostname: voluguard-local
+    ports:
+      - "8000:8000"
+    volumes:
+      - voluguard_data:/data
+    environment:
+      VOLUGUARD_WEBHOOK_URL: "${VOLUGUARD_WEBHOOK_URL:-}"
+    restart: unless-stopped
+
+volumes:
+  voluguard_data:
